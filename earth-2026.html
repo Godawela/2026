@@ -13,15 +13,20 @@ h1{margin:0;font:400 clamp(2rem,6vw,3.5rem)/1 Georgia,serif}
 #month{font-size:1.2rem}
 input[type=range]{width:100%;accent-color:#ffd166}
 label{margin-right:14px;white-space:nowrap}
-button{font:inherit;padding:4px 14px}
+button,select{font:inherit;padding:4px 14px}
 a{color:#9fd3ff}
+aside{position:fixed;right:12px;top:110px;width:260px;max-height:calc(100vh - 300px);overflow:auto;z-index:1;background:#0d1b2ee0;padding:0 14px}
+h2{font:400 1.2rem Georgia,serif;margin:12px 0 4px}
+aside p{margin:0 0 8px}
+@media(max-width:700px){aside{left:12px;width:auto;max-height:28vh}}
 </style>
 </head>
 <body>
 <div id="globe"></div>
 <header><h1>Earth 2026</h1><div id="status">Loading the year…</div></header>
+<aside id="moments"></aside>
 <footer>
-  <div id="month"></div>
+  <div><select id="pick" aria-label="Choose month"></select> <span id="month"></span></div>
   <input id="time" type="range" min="0" max="11" value="11" aria-label="Month">
   <button id="play">Play the year</button>
   <span id="filters"></span>
@@ -35,6 +40,7 @@ const MONTHS='January February March April May June July August September Octobe
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 let events=[],timer;
+$('pick').innerHTML=MONTHS.map((n,i)=>`<option value="${i}">${n}</option>`).join('');
 
 const globe=Globe()($('globe'))
   .backgroundColor('#0d1b2e')
@@ -47,12 +53,48 @@ addEventListener('resize',()=>globe.width(innerWidth).height(innerHeight));
 for(const [k,[name,color]] of Object.entries(TYPES))
   $('filters').insertAdjacentHTML('beforeend',`<label style="color:${color}"><input type="checkbox" value="${k}" checked> ${name}</label>`);
 
+// [date, kind, text] - compiled from news and reference sources, 30 Dec 2026
+const PEOPLE=[
+['01-03','m','US forces capture Venezuela’s President Maduro'],
+['01-19','d','Valentino, fashion designer (93)'],
+['01-30','d','Catherine O’Hara, actor (71)'],
+['02-06','m','Winter Olympics open in Italy'],
+['02-15','d','Robert Duvall, actor (95)'],
+['02-17','d','Jesse Jackson, civil rights leader (84)'],
+['02-28','m','US and Israel strike Iran; Ali Khamenei is killed'],
+['03-19','d','Chuck Norris, actor (86)'],
+['04-01','m','NASA’s Artemis II carries a crew towards the Moon'],
+['05-06','d','Ted Turner, CNN founder (87)'],
+['06-11','d','David Hockney, artist (88)'],
+['06-11','m','FIFA World Cup begins in North America'],
+['07-04','m','United States marks its 250th anniversary'],
+['07-13','d','Sam Neill, actor (78)'],
+['08-14','d','Yayoi Kusama, artist (97)'],
+['08-25','d','Dolly Parton, singer (80)'],
+['09-02','d','Gloria Steinem, writer and activist (92)'],
+['10-28','d','Patrick Stewart, actor (86)'],
+['11-03','m','US midterm elections'],
+['12-01','d','Michael Caine, actor (93)'],
+['12-01','d','Warren Buffett, investor (96)'],
+['12-22','d','Clint Eastwood, actor and director (96)'],
+['02-01','a','Punch-kun, a baby macaque in Japan, wins hearts worldwide with his toy orangutan'],
+['10-16','a','Kavantissa, Sri Lanka’s famous wild tusker, dies after treatment for a suspected gunshot wound'],
+['12-11','a','Punch-kun dies at Ichikawa City Zoo, aged 16 months']
+];
+function moments(m){
+  const list=PEOPLE.filter(p=>+p[0].slice(0,2)===m+1);
+  const part=(k,h)=>{const x=list.filter(p=>p[1]===k);return x.length?`<h2>${h}</h2>`+x.map(p=>`<p><b>${p[2].includes('wins hearts')?'':+p[0].slice(3)} ${MONTHS[m].slice(0,3)}</b> ${p[2]}</p>`).join(''):''};
+  $('moments').innerHTML=part('m','Milestones')+part('d','In memory')+part('a','Animals we remember');
+}
+
 function draw(){
   const m=+$('time').value;
+  moments(m);
   const on=[...document.querySelectorAll('#filters input:checked')].map(i=>i.value);
   const shown=events.filter(e=>e.date.getUTCMonth()===m&&on.includes(e.type));
   globe.pointsData(shown);
-  $('month').textContent=`${MONTHS[m]}: ${shown.length} events`;
+  $('pick').value=m;
+  $('month').textContent=`${shown.length} events`;
 }
 
 async function quakes(){
@@ -78,14 +120,17 @@ function summarise(){
   $('summary').textContent=`Strongest quake: ${top.title}. Most quakes (M5+): ${MONTHS[counts.indexOf(Math.max(...counts))]}.`;
 }
 
-$('time').oninput=$('filters').onchange=draw;
+const stop=()=>clearInterval(timer);
+$('time').oninput=()=>{stop();draw()};
+$('pick').onchange=()=>{stop();$('time').value=$('pick').value;draw()};
+$('filters').onchange=draw;
 $('play').onclick=()=>{
   clearInterval(timer);
   $('time').value=0;draw();
   timer=setInterval(()=>{
     if(+$('time').value===11)return clearInterval(timer);
     $('time').value=+$('time').value+1;draw();
-  },1500);
+  },4000);
 };
 
 Promise.allSettled([quakes(),...['wildfires','severeStorms','volcanoes'].map(nature)]).then(results=>{
