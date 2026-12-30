@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Earth 2026</title>
+<style>
+body{margin:0;background:#0d1b2e;color:#eef3f8;font:15px/1.5 system-ui,sans-serif;overflow:hidden}
+header,footer{position:fixed;left:0;right:0;z-index:1;padding:16px 20px;pointer-events:none}
+header{top:0}footer{bottom:0;background:#0d1b2ee0}
+footer>*{pointer-events:auto}
+h1{margin:0;font:400 clamp(2rem,6vw,3.5rem)/1 Georgia,serif}
+#month{font-size:1.2rem}
+input[type=range]{width:100%;accent-color:#ffd166}
+label{margin-right:14px;white-space:nowrap}
+button{font:inherit;padding:4px 14px}
+a{color:#9fd3ff}
+</style>
+</head>
+<body>
+<div id="globe"></div>
+<header><h1>Earth 2026</h1><div id="status">Loading the year…</div></header>
+<footer>
+  <div id="month"></div>
+  <input id="time" type="range" min="0" max="11" value="11" aria-label="Month">
+  <button id="play">Play the year</button>
+  <span id="filters"></span>
+  <div id="summary"></div>
+  <div>How to help: <a href="https://www.ifrc.org" target="_blank">IFRC</a>, <a href="https://www.unicef.org" target="_blank">UNICEF</a></div>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/globe.gl@2.32.0/dist/globe.gl.min.js"></script>
+<script>
+const TYPES={earthquakes:['Earthquakes','#ffd166'],wildfires:['Wildfires','#ff6b4a'],severeStorms:['Storms','#6ec6ff'],volcanoes:['Volcanoes','#d59bff']};
+const MONTHS='January February March April May June July August September October November December'.split(' ');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+let events=[],timer;
+
+const globe=Globe()($('globe'))
+  .backgroundColor('#0d1b2e')
+  .globeImageUrl('https://cdn.jsdelivr.net/npm/three-globe@2.31.0/example/img/earth-blue-marble.jpg')
+  .pointAltitude(0.01).pointRadius(d=>d.mag?0.15+(d.mag-5)*0.2:0.3)
+  .pointColor(d=>TYPES[d.type][1])
+  .pointLabel(d=>`<b>${esc(d.title)}</b><br>${d.date.toISOString().slice(0,10)}`);
+addEventListener('resize',()=>globe.width(innerWidth).height(innerHeight));
+
+for(const [k,[name,color]] of Object.entries(TYPES))
+  $('filters').insertAdjacentHTML('beforeend',`<label style="color:${color}"><input type="checkbox" value="${k}" checked> ${name}</label>`);
+
+function draw(){
+  const m=+$('time').value;
+  const on=[...document.querySelectorAll('#filters input:checked')].map(i=>i.value);
+  const shown=events.filter(e=>e.date.getUTCMonth()===m&&on.includes(e.type));
+  globe.pointsData(shown);
+  $('month').textContent=`${MONTHS[m]}: ${shown.length} events`;
+}
+
+async function quakes(){
+  const r=await fetch('https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=2026-01-01&endtime=2027-01-01&minmagnitude=5&limit=20000');
+  if(!r.ok)throw Error();
+  return (await r.json()).features.map(f=>({type:'earthquakes',title:f.properties.title,mag:f.properties.mag,
+    date:new Date(f.properties.time),lng:f.geometry.coordinates[0],lat:f.geometry.coordinates[1]}));
+}
+async function nature(type){
+  const r=await fetch(`https://eonet.gsfc.nasa.gov/api/v3/events?status=all&start=2026-01-01&end=2026-12-31&category=${type}`);
+  if(!r.ok)throw Error();
+  return (await r.json()).events.flatMap(e=>{
+    const g=e.geometry.find(g=>g.type==='Point'&&g.date.startsWith('2026'));
+    return g?[{type,title:e.title,date:new Date(g.date),lng:g.coordinates[0],lat:g.coordinates[1]}]:[];
+  });
+}
+
+function summarise(){
+  const q=events.filter(e=>e.type==='earthquakes');
+  if(!q.length)return;
+  const top=q.reduce((a,b)=>b.mag>a.mag?b:a);
+  const counts=MONTHS.map((_,i)=>q.filter(e=>e.date.getUTCMonth()===i).length);
+  $('summary').textContent=`Strongest quake: ${top.title}. Most quakes (M5+): ${MONTHS[counts.indexOf(Math.max(...counts))]}.`;
+}
+
+$('time').oninput=$('filters').onchange=draw;
+$('play').onclick=()=>{
+  clearInterval(timer);
+  $('time').value=0;draw();
+  timer=setInterval(()=>{
+    if(+$('time').value===11)return clearInterval(timer);
+    $('time').value=+$('time').value+1;draw();
+  },1500);
+};
+
+Promise.allSettled([quakes(),...['wildfires','severeStorms','volcanoes'].map(nature)]).then(results=>{
+  events=results.flatMap(r=>r.value||[]);
+  const failed=results.filter(r=>r.status==='rejected').length;
+  $('status').textContent=failed?`${failed} data feed(s) didn’t load. Reload to try again.`:'Drag to spin. Hover or tap a dot for details.';
+  summarise();draw();
+});
+</script>
+</body>
+</html>
